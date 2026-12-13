@@ -21,4 +21,4 @@
         public double TempGas { get; set; }
         public double Diff { get; set; }
     }
-}  
+}    
