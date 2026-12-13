@@ -1,0 +1,156 @@
+﻿@model HeatTransferApp.Models.CalculationParams
+@{
+    ViewData["Title"] = "Расчет теплообмена";
+}
+
+<div class="container mt-4">
+    <h2 class="text-center">Моделирование теплообмена в плотном слое</h2>
+    <hr />
+
+    <div class="row">
+        <!-- Cột trái: Form nhập liệu -->
+        <div class="col-md-4">
+            <div class="card">
+                <div class="card-header bg-primary text-white">
+                    <h5 class="mb-0">Исходные данные</h5>
+                </div>
+                <div class="card-body">
+                    <form id="calcForm">
+                        <div class="mb-2"><label>Высота слоя Ho (м):</label> <input type="number" step="0.1" id="H0" class="form-control" value="6"></div>
+                        <div class="mb-2"><label>Диаметр аппарата D (м):</label> <input type="number" step="0.1" id="D" class="form-control" value="2.3"></div>
+
+                        <div class="mb-2"><label>Нач. темп. материала t' (°C):</label> <input type="number" id="TMat" class="form-control" value="750"></div>
+                        <div class="mb-2"><label>Нач. темп. газа T' (°C):</label> <input type="number" id="TGas" class="form-control" value="30"></div>
+
+                        <div class="mb-2"><label>Скорость газа Wz (м/с):</label> <input type="number" step="0.01" id="Wz" class="form-control" value="0.5"></div>
+                        <div class="mb-2"><label>Теплоемкость газа Cz:</label> <input type="number" step="0.01" id="Cz" class="form-control" value="1.32"></div>
+                        <div class="mb-2"><label>Расход материала Gm (кг/с):</label> <input type="number" step="0.01" id="Gm" class="form-control" value="1.72"></div>
+                        <div class="mb-2"><label>Теплоемкость материала Cm:</label> <input type="number" step="0.01" id="Cm" class="form-control" value="1.49"></div>
+                        <div class="mb-2"><label>Коэф. теплоотдачи Av:</label> <input type="number" id="Av" class="form-control" value="2460"></div>
+
+                        <button type="button" class="btn btn-success mt-3 w-100" onclick="calculate()">Рассчитать</button>
+                        <button type="button" class="btn btn-primary mt-2 w-100" onclick="saveData()">Сохранить вариант</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Cột phải: Kết quả & Biểu đồ -->
+        <div class="col-md-8">
+            <h4 class="mt-2">Результаты расчета</h4>
+            <div class="table-responsive" style="max-height: 250px; overflow-y: auto;">
+                <table class="table table-sm table-bordered table-striped" id="resultsTable">
+                    <thead class="table-dark" style="position: sticky; top: 0; z-index: 1;">
+                        <tr>
+                            <th>y (м)</th>
+                            <th>Y (относ.)</th>
+                            <th>Темп. материала t (°C)</th>
+                            <th>Темп. газа T (°C)</th>
+                            <th>Разность (°C)</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+
+            <div class="mt-4">
+                <canvas id="mainChart" style="max-height: 250px;"></canvas>
+            </div>
+            <div class="mt-4 mb-5">
+                <canvas id="diffChart" style="max-height: 250px;"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="~/js/chart.js"></script>
+
+<script>
+    let chart1 = null;
+    let chart2 = null;
+
+    function calculate() {
+        const data = getFormData();
+
+        fetch('/Home/Calculate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+        })
+        .then(async res => {
+            if (!res.ok) {
+                const textError = await res.text();
+                throw new Error(textError);
+            }
+            return res.json();
+        })
+        .then(data => {
+            const tbody = document.querySelector('#resultsTable tbody');
+            tbody.innerHTML = '';
+            data.forEach(row => {
+                tbody.innerHTML += `<tr>
+                    <td>${row.height_y.toFixed(1)}</td>
+                    <td>${row.relative_Y.toFixed(4)}</td>
+                    <td>${row.tempMat.toFixed(1)}</td>
+                    <td>${row.tempGas.toFixed(1)}</td>
+                    <td>${row.diff.toFixed(1)}</td>
+                </tr>`;
+            });
+
+            const labels = data.map(r => r.height_y.toFixed(1));
+
+            if (chart1) chart1.destroy();
+            chart1 = new Chart(document.getElementById('mainChart'), {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        { label: 'Температура материала t, °C', data: data.map(r => r.tempMat), borderColor: 'red', backgroundColor: 'red', tension: 0.3 },
+                        { label: 'Температура газа T, °C', data: data.map(r => r.tempGas), borderColor: 'blue', backgroundColor: 'blue', tension: 0.3 }
+                    ]
+                },
+                options: { responsive: true, plugins: { title: { display: true, text: 'Изменение температуры по высоте слоя' } } }
+            });
+
+            if (chart2) chart2.destroy();
+            chart2 = new Chart(document.getElementById('diffChart'), {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        { label: 'Разность температур, °C', data: data.map(r => r.diff), borderColor: 'orange', backgroundColor: 'rgba(255, 165, 0, 0.2)', tension: 0.3, fill: true }
+                    ]
+                },
+                options: { responsive: true, plugins: { title: { display: true, text: 'Разность температур материала и газа' } } }
+            });
+        })
+        .catch(error => {
+            alert("CHI TIẾT LỖI:\n" + error.message);
+        });
+    }
+
+    function saveData() {
+        const data = getFormData();
+        fetch('/Home/SaveCalculation', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+        })
+        .then(res => {
+            if(res.ok) alert("Вариант успешно сохранен!");
+            else alert("Ошибка сохранения");
+        });
+    }
+
+    function getFormData() {
+        const getVal = (id) => {
+            let val = document.getElementById(id).value;
+            return parseFloat(val.replace(',', '.'));
+        };
+
+        return {
+            H0: getVal('H0'), D: getVal('D'), TMat: getVal('TMat'), TGas: getVal('TGas'),
+            Wz: getVal('Wz'), Cz: getVal('Cz'), Gm: getVal('Gm'), Cm: getVal('Cm'), Av: getVal('Av')
+        };
+    }
+</script>
